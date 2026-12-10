@@ -1,0 +1,17 @@
+# Python virtual environment
+venv/
+__pycache__/
+*.pyc
+
+# Forensic test images aur output folders
+*.img
+*.dd
+*.raw
+mnt_test/
+Recovered_Files/
+Reports/
+original_hashes.txt
+
+# OS / IDE files
+.DS_Store
+.vscode/
