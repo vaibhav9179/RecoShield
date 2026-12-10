@@ -1,4 +1,5 @@
 import os
+import subprocess
 import pandas as pd
 import streamlit as st
 from modules.recovery_controller import RecoveryController
@@ -20,6 +21,74 @@ input_mode = st.sidebar.radio(
     ["Upload Forensic Image (.img/.dd/.raw)", "Use Local Test Image (Fast Demo)"],
 )
 
+st.sidebar.markdown("---")
+with st.sidebar.expander("🔌 Create .img from Pen Drive (Localhost)"):
+    drive_letter = st.text_input("Pen Drive Letter (jaise E ya F):", value="E").strip().upper().replace(":", "")
+    img_name = st.text_input("Output File Name:", value="pendrive.img").strip()
+    if img_name and not img_name.endswith(".img"):
+        img_name += ".img"
+
+    if st.button("📸 Create .img Now", use_container_width=True):
+        if not drive_letter or len(drive_letter) != 1 or not drive_letter.isalpha():
+            st.error("Sahi drive letter daalo (sirf ek letter, jaise E ya F).")
+        elif not img_name:
+            st.error("Output file ka naam daalo.")
+        else:
+            ps_script = f'''
+$drive = "\\\\.\\{drive_letter}:"
+$outFile = "C:\\Users\\Public\\{img_name}"
+
+Add-Type @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public class RawDisk {{
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+    static extern SafeFileHandle CreateFile(
+        string lpFileName, uint dwDesiredAccess, uint dwShareMode,
+        IntPtr lpSecurityAttributes, uint dwCreationDisposition,
+        uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+    public static FileStream Open(string path) {{
+        var h = CreateFile(path, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (h.IsInvalid) throw new IOException("Drive open nahi hui. Drive letter check karein.");
+        return new FileStream(h, FileAccess.Read);
+    }}
+}}
+"@
+
+$in = [RawDisk]::Open($drive)
+$out = [System.IO.File]::Create($outFile)
+$buf = New-Object byte[] (4MB)
+$copied = 0
+try {{
+    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {{
+        $out.Write($buf, 0, $n)
+        $copied += $n
+        Write-Host ("`rCopied: {{0:N0}} MB" -f ($copied / 1MB)) -NoNewline
+    }}
+}} finally {{
+    $in.Close()
+    $out.Close()
+}}
+Write-Host "`nDone! File saved at: $outFile"
+Pause
+'''
+            try:
+                ps_path_wsl = "/mnt/c/Users/Public/recoshield_imager.ps1"
+                with open(ps_path_wsl, "w") as f:
+                    f.write(ps_script)
+
+                subprocess.Popen([
+                    "powershell.exe",
+                    "-Command",
+                    "Start-Process powershell -Verb RunAs -ArgumentList '-ExecutionPolicy Bypass -File C:\\Users\\Public\\recoshield_imager.ps1'"
+                ])
+                st.info("Windows par Admin popup aaya hoga—'Yes' par click karo. Complete hone ke baad page refresh karke 'Use Local Test Image' mein file select kar lena.")
+            except Exception as e:
+                st.error(f"Imager launch nahi ho paya: {e}")
+
 image_path = None
 
 if input_mode == "Upload Forensic Image (.img/.dd/.raw)":
@@ -33,12 +102,18 @@ if input_mode == "Upload Forensic Image (.img/.dd/.raw)":
             f.write(uploaded_file.getbuffer())
         st.sidebar.success(f"Loaded: {uploaded_file.name}")
 else:
-    local_imgs = [f for f in os.listdir(".") if f.lower().endswith((".img", ".dd", ".raw"))]
+    local_imgs = {}
+    for folder in [".", "/mnt/c/Users/Public"]:
+        if os.path.exists(folder):
+            for f in os.listdir(folder):
+                if f.lower().endswith((".img", ".dd", ".raw")):
+                    local_imgs[f] = os.path.abspath(os.path.join(folder, f))
+
     if local_imgs:
-        selected_local = st.sidebar.selectbox("Choose Local Image:", local_imgs)
-        image_path = os.path.abspath(selected_local)
+        selected_local = st.sidebar.selectbox("Choose Local Image:", list(local_imgs.keys()))
+        image_path = local_imgs[selected_local]
     else:
-        st.sidebar.warning("No local .img/.dd/.raw files found in project folder.")
+        st.sidebar.warning("No local .img/.dd/.raw files found.")
 
 recovery_method = st.sidebar.selectbox(
     "Recovery Method:",
