@@ -1,138 +1,105 @@
 import os
-import subprocess
 import pandas as pd
 import streamlit as st
 from modules.recovery_controller import RecoveryController
+from modules.drive_utils import is_admin, get_available_drives
 
 st.set_page_config(
-    page_title="RecoShield | Digital Forensic Recovery",
+    page_title="RecoShield | Direct Drive & Forensic Recovery",
     page_icon="🛡️",
     layout="wide",
 )
 
-st.title("🛡️ RecoShield — Digital Forensic File Recovery")
-st.caption("Read-Only Forensic Disk Image Analysis • Filesystem Recovery (pytsk3) • File Carving (Scalpel) • SHA-256 Verification")
+st.title("🛡️ RecoShield — Direct Drive & Forensic File Recovery")
+st.caption("Direct Read-Only Pen Drive Scan • Filesystem Recovery (pytsk3) • Python Signature Carving • SHA-256 Verification")
 
 # Sidebar Configuration
 st.sidebar.header("⚙️ Recovery Configuration")
 
 input_mode = st.sidebar.radio(
-    "Select Disk Image Source:",
-    ["Upload Forensic Image (.img/.dd/.raw)", "Use Local Test Image (Fast Demo)"],
+    "Select Recovery Source:",
+    [
+        "🔌 Direct Drive / Pen Drive (No .img needed)",
+        "💿 Upload Forensic Image (.img/.dd/.raw)",
+        "📁 Use Local .img File",
+    ],
 )
 
-st.sidebar.markdown("---")
-with st.sidebar.expander("🔌 Create .img from Pen Drive (Localhost)"):
-    drive_letter = st.text_input("Pen Drive Letter (jaise E ya F):", value="E").strip().upper().replace(":", "")
-    img_name = st.text_input("Output File Name:", value="pendrive.img").strip()
-    if img_name and not img_name.endswith(".img"):
-        img_name += ".img"
+source_path = None
+source_label = None
 
-    if st.button("📸 Create .img Now", use_container_width=True):
-        if not drive_letter or len(drive_letter) != 1 or not drive_letter.isalpha():
-            st.error("Sahi drive letter daalo (sirf ek letter, jaise E ya F).")
-        elif not img_name:
-            st.error("Output file ka naam daalo.")
-        else:
-            ps_script = f'''
-$drive = "\\\\.\\{drive_letter}:"
-$outFile = "C:\\Users\\Public\\{img_name}"
+if input_mode == "🔌 Direct Drive / Pen Drive (No .img needed)":
+    if not is_admin():
+        st.sidebar.error("⚠️ Direct drive scan ke liye PowerShell ko 'Run as Administrator' se open karke Streamlit chalayein.")
 
-Add-Type @"
-using System;
-using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
-public class RawDisk {{
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    static extern SafeFileHandle CreateFile(
-        string lpFileName, uint dwDesiredAccess, uint dwShareMode,
-        IntPtr lpSecurityAttributes, uint dwCreationDisposition,
-        uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+    drives = get_available_drives()
+    if drives:
+        drive_map = {d["label"]: d for d in drives}
+        selected_label = st.sidebar.selectbox("Choose Connected Drive:", list(drive_map.keys()))
+        chosen = drive_map[selected_label]
+        source_path = chosen["raw_path"]
+        source_label = f"Drive {chosen['letter']} ({chosen['fstype']})"
 
-    public static FileStream Open(string path) {{
-        var h = CreateFile(path, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-        if (h.IsInvalid) throw new IOException("Drive open nahi hui. Drive letter check karein.");
-        return new FileStream(h, FileAccess.Read);
-    }}
-}}
-"@
+        if not chosen["is_removable"]:
+            st.sidebar.warning("Yeh Local Disk hai. Testing ke liye Pen Drive (USB) select karna best rahega.")
+    else:
+        st.sidebar.warning("Koi connected drive detect nahi hui.")
 
-$in = [RawDisk]::Open($drive)
-$out = [System.IO.File]::Create($outFile)
-$buf = New-Object byte[] (4MB)
-$copied = 0
-try {{
-    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {{
-        $out.Write($buf, 0, $n)
-        $copied += $n
-        Write-Host ("`rCopied: {{0:N0}} MB" -f ($copied / 1MB)) -NoNewline
-    }}
-}} finally {{
-    $in.Close()
-    $out.Close()
-}}
-Write-Host "`nDone! File saved at: $outFile"
-Pause
-'''
-            try:
-                ps_path_wsl = "/mnt/c/Users/Public/recoshield_imager.ps1"
-                with open(ps_path_wsl, "w") as f:
-                    f.write(ps_script)
-
-                subprocess.Popen([
-                    "powershell.exe",
-                    "-Command",
-                    "Start-Process powershell -Verb RunAs -ArgumentList '-ExecutionPolicy Bypass -File C:\\Users\\Public\\recoshield_imager.ps1'"
-                ])
-                st.info("Windows par Admin popup aaya hoga—'Yes' par click karo. Complete hone ke baad page refresh karke 'Use Local Test Image' mein file select kar lena.")
-            except Exception as e:
-                st.error(f"Imager launch nahi ho paya: {e}")
-
-image_path = None
-
-if input_mode == "Upload Forensic Image (.img/.dd/.raw)":
-    uploaded_file = st.sidebar.file_uploader(
-        "Upload Disk Image", type=["img", "dd", "raw"]
-    )
+elif input_mode == "💿 Upload Forensic Image (.img/.dd/.raw)":
+    uploaded_file = st.sidebar.file_uploader("Upload Disk Image", type=["img", "dd", "raw"])
     if uploaded_file is not None:
         os.makedirs("uploads", exist_ok=True)
-        image_path = os.path.join("uploads", uploaded_file.name)
-        with open(image_path, "wb") as f:
+        source_path = os.path.join("uploads", uploaded_file.name)
+        source_label = uploaded_file.name
+        with open(source_path, "wb") as f:
             f.write(uploaded_file.getbuffer())
         st.sidebar.success(f"Loaded: {uploaded_file.name}")
-else:
-    local_imgs = {}
-    for folder in [".", "/mnt/c/Users/Public"]:
-        if os.path.exists(folder):
-            for f in os.listdir(folder):
-                if f.lower().endswith((".img", ".dd", ".raw")):
-                    local_imgs[f] = os.path.abspath(os.path.join(folder, f))
 
+else:
+    local_imgs = [f for f in os.listdir(".") if f.lower().endswith((".img", ".dd", ".raw"))]
     if local_imgs:
-        selected_local = st.sidebar.selectbox("Choose Local Image:", list(local_imgs.keys()))
-        image_path = local_imgs[selected_local]
+        selected_local = st.sidebar.selectbox("Choose Local Image:", local_imgs)
+        source_path = os.path.abspath(selected_local)
+        source_label = selected_local
     else:
-        st.sidebar.warning("No local .img/.dd/.raw files found.")
+        st.sidebar.warning("Project folder mein koi .img/.dd/.raw file nahi mili.")
+
+st.sidebar.markdown("---")
 
 recovery_method = st.sidebar.selectbox(
     "Recovery Method:",
     [
         "Both",
         "Filesystem Analysis (pytsk3)",
-        "File Carving (Scalpel)",
+        "Python Signature Carving",
     ],
 )
+
+selected_types = st.sidebar.multiselect(
+    "Select File Types to Recover:",
+    ["JPG", "PNG", "PDF", "TXT"],
+    default=["JPG", "PNG", "PDF"],
+)
+
+max_scan_mb = 0
+if recovery_method in ("Python Signature Carving", "Both"):
+    max_scan_mb = st.sidebar.number_input(
+        "Carving Scan Limit (MB) — 0 = Full Drive:",
+        min_value=0,
+        max_value=65536,
+        value=500,
+        step=100,
+        help="Badi pen drive (32 GB) par fast demo ke liye 500 MB rakhein; poori drive scan karne ke liye 0 karein.",
+    )
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("🔐 Integrity Verification (Optional)")
 ref_hash_text = st.sidebar.text_area(
     "Paste Reference SHA-256 Hashes (one per line):",
-    height=120,
+    height=100,
     placeholder="e.g.\n3a7bd3e2360a3d29eea436fcfb7e44c7...",
 )
 
-# Parse reference hashes (handles raw hashes or sha256sum output format)
 reference_hashes = []
 for line in ref_hash_text.splitlines():
     parts = line.strip().split()
@@ -140,22 +107,29 @@ for line in ref_hash_text.splitlines():
         reference_hashes.append(parts[0])
 
 # Main Execution Button
-start_btn = st.button("🚀 Start Forensic Recovery", type="primary", use_container_width=True)
+start_btn = st.button("🚀 Start Recovery", type="primary", use_container_width=True)
 
 if start_btn:
-    if not image_path:
-        st.error("Please upload or select a valid forensic disk image first.")
+    if not source_path:
+        st.error("Pehle koi valid drive ya disk image select karo.")
+    elif not selected_types:
+        st.error("Kam se kam ek file type (JPG, PNG, PDF, ya TXT) select karo.")
+    elif source_path.startswith("\\\\.\\") and not is_admin():
+        st.error("Access Denied! Direct pen drive scan ke liye PowerShell ko Administrator mode mein khol kar app run karo.")
     else:
         controller = RecoveryController()
-        with st.spinner("Analyzing disk image in read-only mode... Please wait."):
+        with st.spinner(f"Scanning {source_label} in read-only mode... Please wait."):
             try:
                 results = controller.execute_recovery(
-                    image_path=image_path,
+                    image_path=source_path,
                     method=recovery_method,
                     reference_hashes=reference_hashes,
+                    allowed_types=selected_types,
+                    max_scan_mb=int(max_scan_mb),
+                    source_label=source_label,
                 )
                 st.session_state["recovery_results"] = results
-                st.session_state["last_image"] = os.path.basename(image_path)
+                st.session_state["last_source"] = source_label
             except Exception as e:
                 st.error(f"Recovery failed: {e}")
 
@@ -165,7 +139,7 @@ if "recovery_results" in st.session_state:
     records = res["records"]
 
     st.markdown("---")
-    st.subheader(f"📊 Recovery Results — `{st.session_state.get('last_image', '')}`")
+    st.subheader(f"📊 Recovery Results — `{st.session_state.get('last_source', '')}`")
 
     if res["errors"]:
         for err in res["errors"]:
@@ -227,4 +201,4 @@ if "recovery_results" in st.session_state:
                             key=f"dl_{idx}",
                         )
     else:
-        st.info("No recoverable deleted files were found with the selected method.")
+        st.info("Selected file types ke liye koi recoverable deleted file nahi mili.")
