@@ -16,3 +16,8 @@ original_hashes.txt
 .DS_Store
 .vscode/
 uploads/
+
+build/
+dist/
+*.spec
+RecoShield_Recovered/
