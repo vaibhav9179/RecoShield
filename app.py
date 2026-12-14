@@ -83,13 +83,11 @@ if input_mode == "🔌 Direct Drive / Pen Drive Scan (No .img needed)":
         value=False,
         help="Default mein sirf Pen Drives dikhengi; tick karne par D:/External Hard Drives bhi dropdown mein aa jayengi.",
     )
-    if os.path.exists("local_agent.py"):
-        with open("local_agent.py", "rb") as ag_f:
-            st.sidebar.link_button(
-    "⬇️ Run Windows Agent (.exe)",
-    "https://github.com/vaibhav9179/RecoShield/releases/latest/download/RecoShield_Agent.exe",
-    use_container_width=True,
-)
+   st.sidebar.link_button(
+        "⬇️ Download Windows Agent (.exe)",
+        "https://github.com/vaibhav9179/RecoShield/releases/latest/download/RecoShield_Agent.exe",
+        use_container_width=True,
+    )
 
 st.sidebar.markdown("---")
 
