@@ -1,43 +1,36 @@
 import ctypes
-import os
 import psutil
 
-
 def is_admin():
-    if os.name != "nt":
-        return False
+    """Check if running with Windows Administrator privileges."""
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         return False
 
-
 def get_available_drives():
-    """Return ONLY connected removable USB Pen Drives (internal hard drives excluded)."""
-    if os.name != "nt":
-        return []
-
+    """Return list of connected drives formatted for UI dropdown."""
     drives = []
     for part in psutil.disk_partitions(all=False):
-        drive_letter = part.device.rstrip("\\")
-        if drive_letter.upper() == "C:":
-            continue
-        if "removable" not in part.opts.lower():
-            continue
-
+        drive_letter = part.device.rstrip("\\")  # e.g., "E:"
+        is_removable = "removable" in part.opts.lower()
         try:
             usage = psutil.disk_usage(part.mountpoint)
-            size_str = f"{usage.total / (1024 ** 3):.2f} GB"
+            total_gb = usage.total / (1024 ** 3)
+            size_str = f"{total_gb:.2f} GB"
         except Exception:
             size_str = "Unknown Size"
 
+        tag = "🔌 USB / Removable" if is_removable else "💻 Local Disk"
+        label = f"{drive_letter} — {tag} ({part.fstype or 'RAW'}, {size_str})"
         drives.append({
-            "label": f"{drive_letter} — 🔌 Pen Drive ({part.fstype or 'RAW'}, {size_str})",
+            "label": label,
             "letter": drive_letter,
-            "raw_path": f"\\\\.\\{drive_letter}",
+            "raw_path": f"\\\\.\\{drive_letter}",  # e.g., \\.\E:
             "fstype": part.fstype or "Unknown",
-            "is_removable": True,
+            "is_removable": is_removable,
         })
 
-    drives.sort(key=lambda d: d["letter"])
+    # USB drives ko list mein sabse upar rakho
+    drives.sort(key=lambda d: (not d["is_removable"], d["letter"]))
     return drives

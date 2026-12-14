@@ -1,23 +1,13 @@
-# Python virtual environment
 venv/
 __pycache__/
 *.pyc
-
-# Forensic test images aur output folders
 *.img
 *.dd
 *.raw
-mnt_test/
-Recovered_Files/
-Reports/
-original_hashes.txt
-
-# OS / IDE files
-.DS_Store
-.vscode/
-uploads/
-
 build/
 dist/
 *.spec
+Recovered_Files/
 RecoShield_Recovered/
+Reports/
+uploads/
