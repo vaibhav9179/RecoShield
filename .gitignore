@@ -11,3 +11,8 @@ Recovered_Files/
 RecoShield_Recovered/
 Reports/
 uploads/
+
+build/
+dist/
+*.spec
+RecoShield_Recovered/

@@ -85,14 +85,11 @@ if input_mode == "🔌 Direct Drive / Pen Drive Scan (No .img needed)":
     )
     if os.path.exists("local_agent.py"):
         with open("local_agent.py", "rb") as ag_f:
-            st.sidebar.download_button(
-                label="⬇️ Download local_agent.py",
-                data=ag_f,
-                file_name="local_agent.py",
-                mime="text/x-python",
-                use_container_width=True,
-                help="Kisi bhi Windows PC par Pen Drive scan karne ke liye is file ko Admin PowerShell mein run karein.",
-            )
+            st.sidebar.link_button(
+    "⬇️ Run Windows Agent (.exe)",
+    "https://github.com/vaibhav9179/RecoShield/releases/latest/download/RecoShield_Agent.exe",
+    use_container_width=True,
+)
 
 st.sidebar.markdown("---")
 
