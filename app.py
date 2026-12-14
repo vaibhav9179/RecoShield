@@ -83,7 +83,7 @@ if input_mode == "🔌 Direct Drive / Pen Drive Scan (No .img needed)":
         value=False,
         help="Default mein sirf Pen Drives dikhengi; tick karne par D:/External Hard Drives bhi dropdown mein aa jayengi.",
     )
-   st.sidebar.link_button(
+    st.sidebar.link_button(
         "⬇️ Download Windows Agent (.exe)",
         "https://github.com/vaibhav9179/RecoShield/releases/latest/download/RecoShield_Agent.exe",
         use_container_width=True,
@@ -130,16 +130,12 @@ reference_hashes = [
 
 # MODE 1: Direct Pen Drive via Local Agent JS Bridge (Works on Live Website + Localhost)
 if input_mode == "🔌 Direct Drive / Pen Drive Scan (No .img needed)":
-    with st.expander("📖 Pen Drive Scan Kaise Chalayein (1-Minute Setup)", expanded=False):
+    with st.expander("📖 Pen Drive Scan Kaise Chalayein (3-Click Setup)", expanded=False):
         st.markdown(
             """
-            1. Left sidebar se **`local_agent.py`** download karein (ya apne `C:\\RecoShield` folder mein use karein).
-            2. Windows mein **PowerShell** ko **Run as Administrator** se kholein aur run karein:
-               ```powershell
-               python local_agent.py
-               ```
-               *(Agar required libraries nahi hain toh ek baar `pip install pytsk3 psutil Pillow reportlab` chala lein.)*
-            3. Pen drive lagayein aur neeche **🔄 Detect Pen Drives** par click karein.
+1. Left sidebar se **⬇️ Download Windows Agent (.exe)** par click karke `RecoShield_Agent.exe` download karein.
+2. Downloaded **`RecoShield_Agent.exe`** par double-click karein aur Admin popup par **Yes** dabayein *(agar Windows SmartScreen aaye toh **More info → Run anyway** chunein)*.
+3. Pen drive lagayein, neeche **🔄 Detect Pen Drives** par click karein, drive select karein aur **🚀 Start Pen Drive Scan** daba dein.
             """
         )
 
@@ -290,7 +286,7 @@ if input_mode == "🔌 Direct Drive / Pen Drive Scan (No .img needed)":
             const data = await res.json();
             if (!data.is_admin) {
               badge.className = "badge err";
-              badge.textContent = "⚠️ Agent Connected (Not Admin — Restart PowerShell as Admin!)";
+              badge.textContent = "⚠️ Agent Connected (Not Admin — Run RecoShield_Agent.exe as Admin!)";
             } else {
               badge.className = "badge ok";
               badge.textContent = "🟢 Local Agent Ready (Admin Mode)";
@@ -313,8 +309,8 @@ if input_mode == "🔌 Direct Drive / Pen Drive Scan (No .img needed)":
             }
           } catch (e) {
             badge.className = "badge err";
-            badge.textContent = "🔴 Local Agent Not Running (Start python local_agent.py)";
-            sel.innerHTML = '<option value="">-- Pehle Admin PowerShell mein local_agent.py chalayein --</option>';
+            badge.textContent = "🔴 Local Agent Not Running (Run RecoShield_Agent.exe)";
+            sel.innerHTML = '<option value="">-- Pehle sidebar se RecoShield_Agent.exe download karke run karein --</option>';
           }
         }
 
@@ -441,7 +437,7 @@ if input_mode == "🔌 Direct Drive / Pen Drive Scan (No .img needed)":
             resArea.innerHTML = html;
           } catch (err) {
             msg.style.color = "#fca5a5";
-            msg.textContent = "Agent se connection toot gaya. Confirm karein ki local_agent.py chal raha hai.";
+            msg.textContent = "Agent se connection toot gaya. Confirm karein ki RecoShield_Agent.exe chal raha hai.";
           } finally {
             btn.disabled = false;
             btn.textContent = "🚀 Start Pen Drive Scan";
