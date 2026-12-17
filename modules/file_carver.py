@@ -1,5 +1,6 @@
 import io
 import os
+import time
 from modules.integrity_verifier import IntegrityVerifier
 
 try:
@@ -34,6 +35,20 @@ class FileCarver:
     def __init__(self, source_path, config_path=None):
         self.source_path = source_path  # \\.\E: ya .img path
 
+    @staticmethod
+    def _emit(callback, **kwargs):
+        if not callback:
+            return
+        try:
+            callback(**kwargs)
+        except TypeError:
+            fallback = {k: v for k, v in kwargs.items() if k in ("stage", "found_file")}
+            if fallback:
+                try:
+                    callback(**fallback)
+                except Exception:
+                    pass
+
     def _is_valid_file(self, ftype, raw_bytes):
         """Check whether carved bytes actually form an openable, non-corrupted file."""
         if ftype in ("JPG", "PNG"):
@@ -51,23 +66,62 @@ class FileCarver:
 
         return True
 
-    def carve_files(self, output_dir="Recovered_Files/carved", allowed_types=None, max_scan_mb=0):
+    def carve_files(
+        self,
+        output_dir="Recovered_Files/carved",
+        allowed_types=None,
+        max_scan_mb=0,
+        progress_callback=None,
+        cancel_event=None,
+        progress_range=(25, 85),
+    ):
         os.makedirs(output_dir, exist_ok=True)
         selected = [t.upper() for t in (allowed_types or ["JPG", "PNG", "PDF"]) if t.upper() in SIGNATURES]
         if not selected:
             return []
 
         chunk_size = 4 * 1024 * 1024  # 4 MB sector-aligned read
-        max_scan_bytes = max_scan_mb * 1024 * 1024 if max_scan_mb > 0 else 0
+        max_scan_bytes = int(max_scan_mb) * 1024 * 1024 if max_scan_mb and max_scan_mb > 0 else 0
         overlap_size = 64
+
+        file_size = 0
+        try:
+            st_size = os.path.getsize(self.source_path)
+            if st_size > 0:
+                file_size = st_size
+        except OSError:
+            file_size = 0
+
+        if file_size and max_scan_bytes:
+            total_target = min(file_size, max_scan_bytes)
+        else:
+            total_target = max_scan_bytes or file_size
+
+        p_start, p_end = progress_range
+        p_span = max(1, p_end - p_start)
 
         recovered = []
         file_counter = 0
         bytes_scanned = 0
         buffer = b""
+        start_time = time.time()
+
+        self._emit(
+            progress_callback,
+            stage="3/4 • Carving Raw Sectors (Signatures)...",
+            percent=p_start,
+            detail="Starting raw signature scan...",
+        )
 
         with open(self.source_path, "rb") as src:
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    self._emit(
+                        progress_callback,
+                        stage="Scan stopped by user — finalizing recovered files...",
+                    )
+                    break
+
                 chunk = src.read(chunk_size)
                 eof = not chunk
                 if not eof:
@@ -83,6 +137,9 @@ class FileCarver:
                 earliest_pending_start = len(data)
 
                 for ftype in selected:
+                    if cancel_event is not None and cancel_event.is_set():
+                        break
+
                     sig = SIGNATURES[ftype]
                     header = sig["header"]
                     footer = sig["footer"]
@@ -128,9 +185,38 @@ class FileCarver:
                                     "File Path": out_path,
                                     "Status": "Recovered",
                                 })
+                                self._emit(
+                                    progress_callback,
+                                    found_file=f"[✓] Carved: {fname} ({round(len(carved_bytes) / 1024, 1)} KB)",
+                                )
                             search_pos = end_pos
                         else:
                             search_pos = start + len(header)
+
+                # Live 0-100% progress, MB/s speed aur ETA update karein
+                elapsed = max(0.05, time.time() - start_time)
+                mb_done = bytes_scanned / (1024 * 1024)
+                speed_mbs = mb_done / elapsed
+
+                if total_target > 0:
+                    ratio = min(1.0, bytes_scanned / total_target)
+                    pct = int(p_start + ratio * p_span)
+                    total_mb = total_target / (1024 * 1024)
+                    rem_mb = max(0.0, total_mb - mb_done)
+                    eta_sec = int(rem_mb / speed_mbs) if speed_mbs > 0.1 else 0
+                    detail = f"{mb_done:.1f} MB / {total_mb:.0f} MB • {speed_mbs:.1f} MB/s • ETA ~{eta_sec}s"
+                    stage_txt = f"3/4 • Carving Raw Sectors ({mb_done:.0f} / {total_mb:.0f} MB)..."
+                else:
+                    pct = min(p_end - 1, p_start + int((mb_done / 500.0) * p_span))
+                    detail = f"{mb_done:.1f} MB scanned • {speed_mbs:.1f} MB/s"
+                    stage_txt = f"3/4 • Carving Raw Sectors ({mb_done:.0f} MB scanned)..."
+
+                self._emit(
+                    progress_callback,
+                    stage=stage_txt,
+                    percent=pct,
+                    detail=detail,
+                )
 
                 if is_final_pass:
                     break
@@ -140,4 +226,5 @@ class FileCarver:
                 else:
                     buffer = data[-overlap_size:] if len(data) >= overlap_size else data
 
+        self._emit(progress_callback, percent=p_end)
         return recovered
